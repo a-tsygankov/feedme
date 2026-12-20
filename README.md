@@ -26,12 +26,12 @@ Prettier, Cloudflare Workers, Even Better TOML, C/C++).
 cd mockup && npm run dev
 
 # Backend (local dev — talks to a local Miniflare + D1)
-cd backend && npm install && npx wrangler d1 create feedme   # paste id into wrangler.toml
-npm run db:apply:local
+cd backend && npm install
+npm run db:migrate:local                         # D1 is the shared feedme2-db (tables feedme1_*)
 npm run dev                                      # http://127.0.0.1:8787
 
 # Backend (deploy to Cloudflare — needed for the device to sync)
-cd backend && npm run db:apply:remote            # provision the D1 schema
+cd backend && npm run db:migrate:remote         # apply new migrations (normally CI does this)
 npm run deploy                                   # → https://feedme.<account>.workers.dev
 
 # Firmware — real board (offline mode: NoopNetwork)

@@ -100,7 +100,7 @@ export async function postQuickSetup(
   // If this device already paired (e.g. user tapped quick-setup
   // twice), reuse the existing home rather than minting a second.
   const existing = await env.DB.prepare(
-    "SELECT home_hid FROM pairings WHERE device_id = ? AND is_deleted = 0 ORDER BY id DESC LIMIT 1",
+    "SELECT home_hid FROM feedme1_pairings WHERE device_id = ? AND is_deleted = 0 ORDER BY id DESC LIMIT 1",
   ).bind(deviceId).first<{ home_hid: string }>();
   if (existing) {
     const token = await issueUserToken(existing.home_hid, secret);
@@ -120,7 +120,7 @@ export async function postQuickSetup(
   const now = Math.floor(Date.now() / 1000);
   const pending = await env.DB.prepare(
     `SELECT expires_at, cancelled_at, confirmed_at
-     FROM pending_pairings WHERE device_id = ?`,
+     FROM feedme1_pending_pairings WHERE device_id = ?`,
   ).bind(deviceId).first<{
     expires_at: number; cancelled_at: number | null; confirmed_at: number | null;
   }>();
@@ -148,7 +148,7 @@ export async function postQuickSetup(
 
   try {
     await env.DB.prepare(
-      `INSERT INTO households
+      `INSERT INTO feedme1_households
          (hid, pin_salt, pin_hash, created_at, name, updated_at, is_deleted)
        VALUES (?, '', '', ?, '', ?, 0)`,
     ).bind(hid, now, now).run();
@@ -167,7 +167,7 @@ export async function postQuickSetup(
     const catUuid  = crypto.randomUUID().replace(/-/g, "").toLowerCase();
     const userUuid = crypto.randomUUID().replace(/-/g, "").toLowerCase();
     await env.DB.prepare(
-      `INSERT INTO cats
+      `INSERT INTO feedme1_cats
          (hid, slot_id, name, color, slug, default_portion_g,
           hungry_threshold_sec, schedule_hours,
           created_at, updated_at, is_deleted, uuid)
@@ -175,7 +175,7 @@ export async function postQuickSetup(
                ?, ?, 0, ?)`,
     ).bind(hid, now, now, catUuid).run();
     await env.DB.prepare(
-      `INSERT INTO users
+      `INSERT INTO feedme1_users
          (hid, slot_id, name, color, created_at, updated_at, is_deleted, uuid)
        VALUES (?, 0, 'User', 0, ?, ?, 0, ?)`,
     ).bind(hid, now, now, userUuid).run();
@@ -221,7 +221,7 @@ export async function postLoginTokenCreate(
 ): Promise<Response> {
   const startMs = Date.now();
   const pair = await env.DB.prepare(
-    `SELECT id FROM pairings
+    `SELECT id FROM feedme1_pairings
      WHERE device_id = ? AND home_hid = ? AND is_deleted = 0
      ORDER BY id DESC LIMIT 1`,
   ).bind(authed.deviceId, authed.hid).first<{ id: number }>();
@@ -239,7 +239,7 @@ export async function postLoginTokenCreate(
   const expiresAt = now + QR_TOKEN_TTL_SEC;
 
   await env.DB.prepare(
-    `INSERT INTO login_qr_tokens
+    `INSERT INTO feedme1_login_qr_tokens
        (token, device_id, home_hid, created_at, expires_at, consumed_at)
      VALUES (?, ?, ?, ?, ?, NULL)`,
   ).bind(token, authed.deviceId, authed.hid, now, expiresAt).run();
@@ -274,7 +274,7 @@ export async function postLoginQr(
   }
   const row = await env.DB.prepare(
     `SELECT home_hid, expires_at, consumed_at, device_id
-     FROM login_qr_tokens WHERE token = ?`,
+     FROM feedme1_login_qr_tokens WHERE token = ?`,
   ).bind(b.token).first<{
     home_hid: string; expires_at: number;
     consumed_at: number | null; device_id: string;
@@ -306,7 +306,7 @@ export async function postLoginQr(
   // now. If two concurrent calls reach here, exactly one's UPDATE
   // returns changes=1 and the other returns changes=0.
   const res = await env.DB.prepare(
-    "UPDATE login_qr_tokens SET consumed_at = ? WHERE token = ? AND consumed_at IS NULL",
+    "UPDATE feedme1_login_qr_tokens SET consumed_at = ? WHERE token = ? AND consumed_at IS NULL",
   ).bind(now, b.token).run();
   if ((res.meta.changes ?? 0) === 0) {
     await recordAuthLog(env, row.home_hid, "login-qr", b.deviceId, "error", "race lost", startMs);
@@ -338,7 +338,7 @@ export async function postSetPin(
     return json({ error: "pin too short (min 4)" }, { status: 400 });
   }
   const row = await env.DB.prepare(
-    "SELECT pin_salt, pin_hash FROM households WHERE hid = ?",
+    "SELECT pin_salt, pin_hash FROM feedme1_households WHERE hid = ?",
   ).bind(authed.hid).first<{ pin_salt: string; pin_hash: string }>();
   if (!row) {
     await recordAuthLog(env, authed.hid, "set-pin", null, "error", "no such home", startMs);
@@ -352,7 +352,7 @@ export async function postSetPin(
 
   const { salt, hash } = await hashPin(b.pin);
   await env.DB.prepare(
-    `UPDATE households SET pin_salt = ?, pin_hash = ?,
+    `UPDATE feedme1_households SET pin_salt = ?, pin_hash = ?,
        updated_at = ? WHERE hid = ?`,
   ).bind(salt, hash, Math.floor(Date.now() / 1000), authed.hid).run();
 

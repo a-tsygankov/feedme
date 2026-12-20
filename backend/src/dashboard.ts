@@ -85,7 +85,7 @@ export async function getDashboardCats(
   // Cats list (small N — capped at 4 by the firmware's MAX_CATS).
   const catsRes = await env.DB.prepare(
     `SELECT slot_id, name, color, slug, default_portion_g, hungry_threshold_sec
-     FROM cats WHERE hid = ? AND deleted_at IS NULL
+     FROM feedme1_cats WHERE hid = ? AND deleted_at IS NULL
      ORDER BY slot_id ASC`,
   ).bind(hid).all<CatRow>();
   const cats = catsRes.results ?? [];
@@ -97,11 +97,11 @@ export async function getDashboardCats(
     const catId = String(c.slot_id);
 
     const last = await env.DB.prepare(
-      "SELECT ts, type, by FROM events WHERE hid = ? AND cat = ? ORDER BY ts DESC LIMIT 1",
+      "SELECT ts, type, by FROM feedme1_events WHERE hid = ? AND cat = ? ORDER BY ts DESC LIMIT 1",
     ).bind(hid, catId).first<LastEventRow>();
 
     const todayRow = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM events WHERE hid = ? AND cat = ? AND type = 'feed' AND ts >= ?",
+      "SELECT COUNT(*) AS n FROM feedme1_events WHERE hid = ? AND cat = ? AND type = 'feed' AND ts >= ?",
     ).bind(hid, catId, todayStart).first<{ n: number }>();
 
     return {
@@ -163,7 +163,7 @@ export async function postDashboardFeed(
   // retry with the same eventId a no-op. Without an eventId we fall
   // back to plain INSERT (legacy behaviour — every call inserts).
   await env.DB.prepare(
-    "INSERT OR IGNORE INTO events (hid, ts, type, by, note, cat, event_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO feedme1_events (hid, ts, type, by, note, cat, event_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
   ).bind(hid, ts, type, b.by, b.note ?? null, catId, eventId).run();
 
   return json({ ok: true, ts, type, by: b.by, catSlotId: b.catSlotId, eventId });
@@ -183,10 +183,10 @@ export async function getDashboardHistory(
 
   const stmt = cat
     ? env.DB.prepare(
-        "SELECT id, ts, type, by, note, cat FROM events WHERE hid = ? AND cat = ? ORDER BY ts DESC LIMIT ?",
+        "SELECT id, ts, type, by, note, cat FROM feedme1_events WHERE hid = ? AND cat = ? ORDER BY ts DESC LIMIT ?",
       ).bind(hid, cat, n)
     : env.DB.prepare(
-        "SELECT id, ts, type, by, note, cat FROM events WHERE hid = ? ORDER BY ts DESC LIMIT ?",
+        "SELECT id, ts, type, by, note, cat FROM feedme1_events WHERE hid = ? ORDER BY ts DESC LIMIT ?",
       ).bind(hid, n);
 
   const { results } = await stmt.all();

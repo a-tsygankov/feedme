@@ -146,7 +146,7 @@ function isConflict(clientUpdatedAt: number, serverUpdatedAt: number): boolean {
 
 async function mergeHome(env: Env, hid: string, h: SyncHome): Promise<number> {
   const row = await env.DB.prepare(
-    "SELECT updated_at FROM households WHERE hid = ?",
+    "SELECT updated_at FROM feedme1_households WHERE hid = ?",
   ).bind(hid).first<{ updated_at: number }>();
   // pairing check upstream guarantees the row exists; if it doesn't,
   // the device is paired to a deleted home — treat as no-op.
@@ -157,7 +157,7 @@ async function mergeHome(env: Env, hid: string, h: SyncHome): Promise<number> {
     // "rename" feature, out of scope here. We just bump updated_at
     // so the device's next sync sees an acknowledgement.
     await env.DB.prepare(
-      "UPDATE households SET updated_at = ? WHERE hid = ?",
+      "UPDATE feedme1_households SET updated_at = ? WHERE hid = ?",
     ).bind(h.updatedAt, hid).run();
   }
   return isConflict(h.updatedAt, row.updated_at) ? 1 : 0;
@@ -171,7 +171,7 @@ async function findCatRow(
 ): Promise<{ updated_at: number; uuid: string | null; slot_id: number } | null> {
   if (c.uuid) {
     const byUuid = await env.DB.prepare(
-      "SELECT updated_at, uuid, slot_id FROM cats WHERE hid = ? AND uuid = ?",
+      "SELECT updated_at, uuid, slot_id FROM feedme1_cats WHERE hid = ? AND uuid = ?",
     ).bind(hid, c.uuid).first<{ updated_at: number; uuid: string | null; slot_id: number }>();
     if (byUuid) return byUuid;
   }
@@ -179,7 +179,7 @@ async function findCatRow(
   // brand-new uuid that doesn't exist server-side). Matches by
   // (hid, slot_id) so the response can teach the client its uuid.
   return await env.DB.prepare(
-    "SELECT updated_at, uuid, slot_id FROM cats WHERE hid = ? AND slot_id = ?",
+    "SELECT updated_at, uuid, slot_id FROM feedme1_cats WHERE hid = ? AND slot_id = ?",
   ).bind(hid, c.slotId).first<{ updated_at: number; uuid: string | null; slot_id: number }>();
 }
 
@@ -217,7 +217,7 @@ async function mergeCat(env: Env, hid: string, c: SyncCat): Promise<number> {
     // owned by the original home).
     if (c.uuid) {
       const collision = await env.DB.prepare(
-        "SELECT 1 AS x FROM cats WHERE uuid = ?",
+        "SELECT 1 AS x FROM feedme1_cats WHERE uuid = ?",
       ).bind(c.uuid).first<{ x: number }>();
       if (collision) {
         const fresh = newUuid();
@@ -228,7 +228,7 @@ async function mergeCat(env: Env, hid: string, c: SyncCat): Promise<number> {
     // Server didn't know about this cat (under either uuid OR slot_id
     // — both lookups missed). INSERT verbatim with the resolved uuid.
     await env.DB.prepare(
-      `INSERT INTO cats
+      `INSERT INTO feedme1_cats
         (hid, slot_id, name, color, slug, default_portion_g,
          hungry_threshold_sec, schedule_hours,
          created_at, updated_at, is_deleted, uuid)
@@ -247,7 +247,7 @@ async function mergeCat(env: Env, hid: string, c: SyncCat): Promise<number> {
   // Use the row's slot_id (not c.slotId) to handle the case where
   // the client renumbered slots locally but the uuid still matches.
   await env.DB.prepare(
-    `UPDATE cats SET name = ?, color = ?, slug = ?,
+    `UPDATE feedme1_cats SET name = ?, color = ?, slug = ?,
        default_portion_g = ?, hungry_threshold_sec = ?, schedule_hours = ?,
        updated_at = ?, is_deleted = ?,
        deleted_at = CASE WHEN ? = 1 THEN ? ELSE NULL END,
@@ -267,12 +267,12 @@ async function findUserRow(
 ): Promise<{ updated_at: number; uuid: string | null; slot_id: number } | null> {
   if (u.uuid) {
     const byUuid = await env.DB.prepare(
-      "SELECT updated_at, uuid, slot_id FROM users WHERE hid = ? AND uuid = ?",
+      "SELECT updated_at, uuid, slot_id FROM feedme1_users WHERE hid = ? AND uuid = ?",
     ).bind(hid, u.uuid).first<{ updated_at: number; uuid: string | null; slot_id: number }>();
     if (byUuid) return byUuid;
   }
   return await env.DB.prepare(
-    "SELECT updated_at, uuid, slot_id FROM users WHERE hid = ? AND slot_id = ?",
+    "SELECT updated_at, uuid, slot_id FROM feedme1_users WHERE hid = ? AND slot_id = ?",
   ).bind(hid, u.slotId).first<{ updated_at: number; uuid: string | null; slot_id: number }>();
 }
 
@@ -286,7 +286,7 @@ async function mergeUser(env: Env, hid: string, u: SyncUser): Promise<number> {
     // users: device's NVS keeps user uuids across unpair/re-pair.
     if (u.uuid) {
       const collision = await env.DB.prepare(
-        "SELECT 1 AS x FROM users WHERE uuid = ?",
+        "SELECT 1 AS x FROM feedme1_users WHERE uuid = ?",
       ).bind(u.uuid).first<{ x: number }>();
       if (collision) {
         const fresh = newUuid();
@@ -295,7 +295,7 @@ async function mergeUser(env: Env, hid: string, u: SyncUser): Promise<number> {
       }
     }
     await env.DB.prepare(
-      `INSERT INTO users
+      `INSERT INTO feedme1_users
         (hid, slot_id, name, color, created_at, updated_at, is_deleted, uuid)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(hid, u.slotId, u.name, u.color,
@@ -307,7 +307,7 @@ async function mergeUser(env: Env, hid: string, u: SyncUser): Promise<number> {
   if (u.updatedAt <= row.updated_at) return conflict;
 
   await env.DB.prepare(
-    `UPDATE users SET name = ?, color = ?,
+    `UPDATE feedme1_users SET name = ?, color = ?,
        updated_at = ?, is_deleted = ?,
        deleted_at = CASE WHEN ? = 1 THEN ? ELSE NULL END,
        uuid = COALESCE(uuid, ?)
@@ -338,14 +338,14 @@ async function readHomeState(env: Env, hid: string): Promise<{
   home: SyncHome; cats: SyncCat[]; users: SyncUser[];
 }> {
   const homeRow = await env.DB.prepare(
-    "SELECT hid AS name, updated_at FROM households WHERE hid = ?",
+    "SELECT hid AS name, updated_at FROM feedme1_households WHERE hid = ?",
   ).bind(hid).first<{ name: string; updated_at: number }>();
 
   const catsRes = await env.DB.prepare(
     `SELECT slot_id, name, color, slug, default_portion_g,
             hungry_threshold_sec, schedule_hours,
             created_at, updated_at, is_deleted, uuid
-     FROM cats WHERE hid = ?`,
+     FROM feedme1_cats WHERE hid = ?`,
   ).bind(hid).all<{
     slot_id: number; name: string; color: number; slug: string;
     default_portion_g: number; hungry_threshold_sec: number;
@@ -356,7 +356,7 @@ async function readHomeState(env: Env, hid: string): Promise<{
 
   const usersRes = await env.DB.prepare(
     `SELECT slot_id, name, color, created_at, updated_at, is_deleted, uuid
-     FROM users WHERE hid = ?`,
+     FROM feedme1_users WHERE hid = ?`,
   ).bind(hid).all<{
     slot_id: number; name: string; color: number;
     created_at: number; updated_at: number; is_deleted: number;
@@ -409,7 +409,7 @@ async function recordSyncLog(
 ): Promise<void> {
   const ts = Math.floor(Date.now() / 1000);
   await env.DB.prepare(
-    `INSERT INTO sync_logs
+    `INSERT INTO feedme1_sync_logs
        (home_hid, device_id, ts, result, error_message,
         entities_in, entities_out, conflicts, duration_ms)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -420,9 +420,9 @@ async function recordSyncLog(
   // Cheap (one DELETE per write) and bounded — D1 row counts won't
   // creep up over time.
   await env.DB.prepare(
-    `DELETE FROM sync_logs
+    `DELETE FROM feedme1_sync_logs
      WHERE home_hid = ? AND id NOT IN (
-       SELECT id FROM sync_logs WHERE home_hid = ?
+       SELECT id FROM feedme1_sync_logs WHERE home_hid = ?
        ORDER BY ts DESC LIMIT ?
      )`,
   ).bind(hid, hid, SYNC_LOG_RETENTION).run();
@@ -443,7 +443,7 @@ export async function postSync(
   // the live pairings table so a soft-deleted pairing (Reset on the
   // device, Forget on the web) immediately stops syncing.
   const pairing = await env.DB.prepare(
-    "SELECT id FROM pairings WHERE device_id = ? AND home_hid = ? AND is_deleted = 0",
+    "SELECT id FROM feedme1_pairings WHERE device_id = ? AND home_hid = ? AND is_deleted = 0",
   ).bind(deviceId, hid).first<{ id: number }>();
   if (!pairing) {
     await recordSyncLog(env, hid, deviceId, "error",
@@ -498,7 +498,7 @@ export async function postSync(
   let syncIntervalSec = DEFAULT_SYNC_INTERVAL_SEC;
   try {
     const settingsRow = await env.DB.prepare(
-      "SELECT sync_interval_sec FROM households WHERE hid = ?",
+      "SELECT sync_interval_sec FROM feedme1_households WHERE hid = ?",
     ).bind(hid).first<{ sync_interval_sec: number }>();
     if (settingsRow?.sync_interval_sec) syncIntervalSec = settingsRow.sync_interval_sec;
   } catch {
@@ -535,14 +535,14 @@ export async function getSyncLog(
     ? env.DB.prepare(
         `SELECT id, device_id, ts, result, error_message,
                 entities_in, entities_out, conflicts, duration_ms
-         FROM sync_logs
+         FROM feedme1_sync_logs
          WHERE home_hid = ? AND device_id = ?
          ORDER BY ts DESC LIMIT ?`,
       ).bind(hid, deviceFilter, limit)
     : env.DB.prepare(
         `SELECT id, device_id, ts, result, error_message,
                 entities_in, entities_out, conflicts, duration_ms
-         FROM sync_logs
+         FROM feedme1_sync_logs
          WHERE home_hid = ?
          ORDER BY ts DESC LIMIT ?`,
       ).bind(hid, limit);

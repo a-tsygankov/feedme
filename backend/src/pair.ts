@@ -81,7 +81,7 @@ export async function postPairStart(env: Env, body: unknown): Promise<Response> 
   // device mid-flow) gets a fresh window without an UPDATE-vs-INSERT
   // dance. Clears any prior cancelled/confirmed state.
   await env.DB.prepare(
-    `INSERT OR REPLACE INTO pending_pairings
+    `INSERT OR REPLACE INTO feedme1_pending_pairings
        (device_id, requested_at, expires_at, home_hid, confirmed_at,
         device_token, cancelled_at)
      VALUES (?, ?, ?, NULL, NULL, NULL, NULL)`,
@@ -102,7 +102,7 @@ export async function getPairCheck(env: Env, url: URL): Promise<Response> {
   const row = await env.DB.prepare(
     `SELECT requested_at, expires_at, home_hid, confirmed_at,
             device_token, cancelled_at
-     FROM pending_pairings WHERE device_id = ?`,
+     FROM feedme1_pending_pairings WHERE device_id = ?`,
   ).bind(deviceId).first<{
     requested_at: number; expires_at: number;
     home_hid: string | null; confirmed_at: number | null;
@@ -140,7 +140,7 @@ export async function postPairCancel(env: Env, body: unknown): Promise<Response>
 
   const now = Math.floor(Date.now() / 1000);
   const res = await env.DB.prepare(
-    `UPDATE pending_pairings
+    `UPDATE feedme1_pending_pairings
        SET cancelled_at = ?
      WHERE device_id = ? AND confirmed_at IS NULL AND cancelled_at IS NULL`,
   ).bind(now, deviceId).run();
@@ -171,7 +171,7 @@ export type ConfirmPairingResult =
 //      404/410 if missing / cancelled / expired.
 //   2. If already confirmed for THIS home: re-issue token (idempotent).
 //      If confirmed for a DIFFERENT home: 409.
-//   3. Otherwise: mint DeviceToken, INSERT/UPDATE pairings row,
+//   3. Otherwise: mint DeviceToken, INSERT/UPDATE feedme1_pairings row,
 //      INSERT/UPDATE legacy devices row, write the token + home_hid +
 //      confirmed_at into pending_pairings so /api/pair/check sees it.
 //
@@ -186,7 +186,7 @@ export async function confirmPairingFor(
 ): Promise<ConfirmPairingResult> {
   const row = await env.DB.prepare(
     `SELECT expires_at, home_hid, confirmed_at, cancelled_at
-     FROM pending_pairings WHERE device_id = ?`,
+     FROM feedme1_pending_pairings WHERE device_id = ?`,
   ).bind(deviceId).first<{
     expires_at: number;
     home_hid: string | null;
@@ -217,7 +217,7 @@ export async function confirmPairingFor(
     }
     const token = await issueDeviceToken(hid, deviceId, secret);
     await env.DB.prepare(
-      "UPDATE pending_pairings SET device_token = ? WHERE device_id = ?",
+      "UPDATE feedme1_pending_pairings SET device_token = ? WHERE device_id = ?",
     ).bind(token, deviceId).run();
     return { ok: true, alreadyPaired: true, deviceToken: token };
   }
@@ -231,17 +231,17 @@ export async function confirmPairingFor(
   // Soft-restore the active pairings row if one was previously
   // tombstoned for this device (re-pair after unpair). Otherwise insert.
   const existing = await env.DB.prepare(
-    "SELECT id, is_deleted FROM pairings WHERE device_id = ? ORDER BY id DESC LIMIT 1",
+    "SELECT id, is_deleted FROM feedme1_pairings WHERE device_id = ? ORDER BY id DESC LIMIT 1",
   ).bind(deviceId).first<{ id: number; is_deleted: number }>();
 
   if (existing) {
     await env.DB.prepare(
-      `UPDATE pairings SET home_hid = ?, updated_at = ?, is_deleted = 0
+      `UPDATE feedme1_pairings SET home_hid = ?, updated_at = ?, is_deleted = 0
        WHERE id = ?`,
     ).bind(hid, now, existing.id).run();
   } else {
     await env.DB.prepare(
-      `INSERT INTO pairings (device_id, home_hid, created_at, updated_at, is_deleted)
+      `INSERT INTO feedme1_pairings (device_id, home_hid, created_at, updated_at, is_deleted)
        VALUES (?, ?, ?, ?, 0)`,
     ).bind(deviceId, hid, now, now).run();
   }
@@ -250,7 +250,7 @@ export async function confirmPairingFor(
   // (added in migration 0004) keeps mapping device → home for
   // firmware-facing endpoints that haven't migrated to /api/sync yet.
   await env.DB.prepare(
-    `INSERT INTO devices (device_id, home_hid, joined_at, created_at, updated_at, is_deleted)
+    `INSERT INTO feedme1_devices (device_id, home_hid, joined_at, created_at, updated_at, is_deleted)
        VALUES (?, ?, ?, ?, ?, 0)
      ON CONFLICT(device_id) DO UPDATE SET
        home_hid   = excluded.home_hid,
@@ -259,7 +259,7 @@ export async function confirmPairingFor(
   ).bind(deviceId, hid, now, now, now).run();
 
   await env.DB.prepare(
-    `UPDATE pending_pairings
+    `UPDATE feedme1_pending_pairings
        SET home_hid = ?, confirmed_at = ?, device_token = ?
      WHERE device_id = ?`,
   ).bind(hid, now, token, deviceId).run();
@@ -310,7 +310,7 @@ export async function getPairList(
 ): Promise<Response> {
   const { results } = await env.DB.prepare(
     `SELECT device_id, created_at, updated_at
-     FROM pairings
+     FROM feedme1_pairings
      WHERE home_hid = ? AND is_deleted = 0
      ORDER BY created_at DESC`,
   ).bind(hid).all<{ device_id: string; created_at: number; updated_at: number }>();
@@ -345,7 +345,7 @@ export async function deletePair(
   // still proves caller is authorised before returning the
   // idempotent OK.
   const row = await env.DB.prepare(
-    "SELECT home_hid, is_deleted FROM pairings WHERE device_id = ? ORDER BY id DESC LIMIT 1",
+    "SELECT home_hid, is_deleted FROM feedme1_pairings WHERE device_id = ? ORDER BY id DESC LIMIT 1",
   ).bind(id).first<{ home_hid: string; is_deleted: number }>();
 
   if (!row) {
@@ -371,14 +371,14 @@ export async function deletePair(
 
   const now = Math.floor(Date.now() / 1000);
   await env.DB.prepare(
-    `UPDATE pairings SET is_deleted = 1, updated_at = ?
+    `UPDATE feedme1_pairings SET is_deleted = 1, updated_at = ?
      WHERE device_id = ? AND is_deleted = 0`,
   ).bind(now, id).run();
   await env.DB.prepare(
-    "DELETE FROM devices WHERE device_id = ?",
+    "DELETE FROM feedme1_devices WHERE device_id = ?",
   ).bind(id).run();
   await env.DB.prepare(
-    "DELETE FROM pending_pairings WHERE device_id = ?",
+    "DELETE FROM feedme1_pending_pairings WHERE device_id = ?",
   ).bind(id).run();
 
   console.log(`[pair] unpair deviceId='${id}' by ${authed.type}`);

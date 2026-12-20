@@ -102,7 +102,7 @@ describe("postQuickSetup", () => {
 
   it("returns alreadyPaired:true when device has an active pairing", async () => {
     const { env } = makeMockEnv([
-      { match: ["SELECT home_hid FROM pairings", "is_deleted = 0"],
+      { match: ["SELECT home_hid FROM feedme1_pairings", "is_deleted = 0"],
         first: { home_hid: "home-existing" } },
     ]);
     const res = await postQuickSetup(env, { deviceId: "feedme-abc" }, SECRET);
@@ -117,8 +117,8 @@ describe("postQuickSetup", () => {
   it("refuses with 409 when no pending_pairings row exists", async () => {
     // Order: existing-pairing check (none) → pending check (none) → 409.
     const { env, consumed } = makeMockEnv([
-      { match: "SELECT home_hid FROM pairings", first: null },
-      { match: "FROM pending_pairings",         first: null },
+      { match: "SELECT home_hid FROM feedme1_pairings", first: null },
+      { match: "FROM feedme1_pending_pairings",         first: null },
     ]);
     const res = await postQuickSetup(env, { deviceId: "feedme-fresh" }, SECRET);
     expect(res.status).toBe(409);
@@ -130,8 +130,8 @@ describe("postQuickSetup", () => {
   it("refuses with 410 when pending_pairings is cancelled", async () => {
     const now = Math.floor(Date.now() / 1000);
     const { env } = makeMockEnv([
-      { match: "SELECT home_hid FROM pairings", first: null },
-      { match: "FROM pending_pairings",
+      { match: "SELECT home_hid FROM feedme1_pairings", first: null },
+      { match: "FROM feedme1_pending_pairings",
         first: { requested_at: now - 30, expires_at: now + 60, cancelled_at: now - 10 } },
     ]);
     const res = await postQuickSetup(env, { deviceId: "feedme-cncl" }, SECRET);
@@ -143,8 +143,8 @@ describe("postQuickSetup", () => {
   it("refuses with 410 when pending_pairings has expired", async () => {
     const now = Math.floor(Date.now() / 1000);
     const { env } = makeMockEnv([
-      { match: "SELECT home_hid FROM pairings", first: null },
-      { match: "FROM pending_pairings",
+      { match: "SELECT home_hid FROM feedme1_pairings", first: null },
+      { match: "FROM feedme1_pending_pairings",
         first: { requested_at: now - 200, expires_at: now - 20, cancelled_at: null } },
     ]);
     const res = await postQuickSetup(env, { deviceId: "feedme-old" }, SECRET);
@@ -164,29 +164,29 @@ describe("postQuickSetup", () => {
     //   7. confirmPairingFor: SELECT pairings (none — first time for this device)
     //   8. confirmPairingFor: INSERT pairings
     //   9. confirmPairingFor: INSERT devices
-    //   10. confirmPairingFor: UPDATE pending_pairings { confirmed_at, device_token }
+    //   10. confirmPairingFor: UPDATE feedme1_pending_pairings { confirmed_at, device_token }
     const now = Math.floor(Date.now() / 1000);
     const householdParams: unknown[][] = [];
     const pendingUpdateParams: unknown[][] = [];
     const { env, consumed } = makeMockEnv([
-      { match: "SELECT home_hid FROM pairings", first: null },
-      { match: "FROM pending_pairings",
+      { match: "SELECT home_hid FROM feedme1_pairings", first: null },
+      { match: "FROM feedme1_pending_pairings",
         first: { expires_at: now + 175, cancelled_at: null, confirmed_at: null } },
-      { match: ["INSERT INTO households", "pin_salt"],
+      { match: ["INSERT INTO feedme1_households", "pin_salt"],
         capture: (p) => householdParams.push(p) },
       // 2026-05: default cat + user seeded server-side so the webapp
       // dashboard isn't blank between Quick-Start and the device's
       // first sync push.
-      { match: ["INSERT INTO cats", "'Cat'"] },
-      { match: ["INSERT INTO users", "'User'"] },
+      { match: ["INSERT INTO feedme1_cats", "'Cat'"] },
+      { match: ["INSERT INTO feedme1_users", "'User'"] },
       // confirmPairingFor's full row read (extra columns).
-      { match: ["FROM pending_pairings", "home_hid"],
+      { match: ["FROM feedme1_pending_pairings", "home_hid"],
         first: { expires_at: now + 175, home_hid: null,
                  confirmed_at: null, cancelled_at: null } },
-      { match: ["SELECT id, is_deleted FROM pairings"], first: null },
-      { match: "INSERT INTO pairings" },
-      { match: ["INSERT INTO devices", "ON CONFLICT"] },
-      { match: ["UPDATE pending_pairings", "device_token"],
+      { match: ["SELECT id, is_deleted FROM feedme1_pairings"], first: null },
+      { match: "INSERT INTO feedme1_pairings" },
+      { match: ["INSERT INTO feedme1_devices", "ON CONFLICT"] },
+      { match: ["UPDATE feedme1_pending_pairings", "device_token"],
         capture: (p) => pendingUpdateParams.push(p) },
     ]);
     const res = await postQuickSetup(env, { deviceId: "feedme-fresh" }, SECRET);
@@ -221,7 +221,7 @@ describe("postQuickSetup", () => {
 describe("postLoginTokenCreate", () => {
   it("refuses with 401 when device's pairing is soft-deleted", async () => {
     const { env, consumed } = makeMockEnv([
-      { match: ["SELECT id FROM pairings", "is_deleted = 0"], first: null },
+      { match: ["SELECT id FROM feedme1_pairings", "is_deleted = 0"], first: null },
     ]);
     const res = await postLoginTokenCreate(env, {
       type: "device", hid: "home-x", deviceId: "feedme-revoked",
@@ -235,8 +235,8 @@ describe("postLoginTokenCreate", () => {
   it("mints a 60-s token for an actively-paired device", async () => {
     const insertParams: unknown[][] = [];
     const { env } = makeMockEnv([
-      { match: ["SELECT id FROM pairings"], first: { id: 42 } },
-      { match: ["INSERT INTO login_qr_tokens"],
+      { match: ["SELECT id FROM feedme1_pairings"], first: { id: 42 } },
+      { match: ["INSERT INTO feedme1_login_qr_tokens"],
         capture: (p) => insertParams.push(p) },
     ]);
     const res = await postLoginTokenCreate(env, {
@@ -272,7 +272,7 @@ describe("postLoginQr", () => {
 
   it("404 unknown token", async () => {
     const { env } = makeMockEnv([
-      { match: "FROM login_qr_tokens", first: null },
+      { match: "FROM feedme1_login_qr_tokens", first: null },
     ]);
     const res = await postLoginQr(env, { deviceId: "x", token: "deadbeef" }, SECRET);
     expect(res.status).toBe(404);
@@ -281,7 +281,7 @@ describe("postLoginQr", () => {
   it("403 deviceId mismatch", async () => {
     const now = Math.floor(Date.now() / 1000);
     const { env } = makeMockEnv([
-      { match: "FROM login_qr_tokens",
+      { match: "FROM feedme1_login_qr_tokens",
         first: { home_hid: "home-x", expires_at: now + 30,
                  consumed_at: null, device_id: "feedme-real" } },
     ]);
@@ -292,7 +292,7 @@ describe("postLoginQr", () => {
   it("410 expired", async () => {
     const now = Math.floor(Date.now() / 1000);
     const { env } = makeMockEnv([
-      { match: "FROM login_qr_tokens",
+      { match: "FROM feedme1_login_qr_tokens",
         first: { home_hid: "home-x", expires_at: now - 5,
                  consumed_at: null, device_id: "feedme-real" } },
     ]);
@@ -305,7 +305,7 @@ describe("postLoginQr", () => {
   it("410 already consumed (pre-check)", async () => {
     const now = Math.floor(Date.now() / 1000);
     const { env } = makeMockEnv([
-      { match: "FROM login_qr_tokens",
+      { match: "FROM feedme1_login_qr_tokens",
         first: { home_hid: "home-x", expires_at: now + 30,
                  consumed_at: now - 2, device_id: "feedme-real" } },
     ]);
@@ -318,10 +318,10 @@ describe("postLoginQr", () => {
     // but the second to reach UPDATE sees changes=0.
     const now = Math.floor(Date.now() / 1000);
     const { env, consumed } = makeMockEnv([
-      { match: "FROM login_qr_tokens",
+      { match: "FROM feedme1_login_qr_tokens",
         first: { home_hid: "home-x", expires_at: now + 30,
                  consumed_at: null, device_id: "feedme-real" } },
-      { match: ["UPDATE login_qr_tokens", "consumed_at IS NULL"],
+      { match: ["UPDATE feedme1_login_qr_tokens", "consumed_at IS NULL"],
         run: { meta: { changes: 0 } } },
     ]);
     const res = await postLoginQr(env, { deviceId: "feedme-real", token: "t" }, SECRET);
@@ -333,10 +333,10 @@ describe("postLoginQr", () => {
     const now = Math.floor(Date.now() / 1000);
     const updateParams: unknown[][] = [];
     const { env } = makeMockEnv([
-      { match: "FROM login_qr_tokens",
+      { match: "FROM feedme1_login_qr_tokens",
         first: { home_hid: "home-andrey", expires_at: now + 30,
                  consumed_at: null, device_id: "feedme-real" } },
-      { match: ["UPDATE login_qr_tokens", "consumed_at IS NULL"],
+      { match: ["UPDATE feedme1_login_qr_tokens", "consumed_at IS NULL"],
         capture: (p) => updateParams.push(p),
         run: { meta: { changes: 1 } } },
     ]);
@@ -370,7 +370,7 @@ describe("postSetPin", () => {
 
   it("404 when home doesn't exist", async () => {
     const { env } = makeMockEnv([
-      { match: "FROM households", first: null },
+      { match: "FROM feedme1_households", first: null },
     ]);
     const res = await postSetPin(env, { type: "user", hid: "ghost" }, { pin: "1234" });
     expect(res.status).toBe(404);
@@ -378,7 +378,7 @@ describe("postSetPin", () => {
 
   it("409 when home already has a PIN", async () => {
     const { env, consumed } = makeMockEnv([
-      { match: "FROM households",
+      { match: "FROM feedme1_households",
         first: { pin_salt: "abc123def456", pin_hash: "x".repeat(64) } },
     ]);
     const res = await postSetPin(env, { type: "user", hid: "h" }, { pin: "1234" });
@@ -389,8 +389,8 @@ describe("postSetPin", () => {
   it("200 when promoting a transparent home (empty pin_salt + pin_hash)", async () => {
     const updateParams: unknown[][] = [];
     const { env } = makeMockEnv([
-      { match: "FROM households", first: { pin_salt: "", pin_hash: "" } },
-      { match: "UPDATE households", capture: (p) => updateParams.push(p) },
+      { match: "FROM feedme1_households", first: { pin_salt: "", pin_hash: "" } },
+      { match: "UPDATE feedme1_households", capture: (p) => updateParams.push(p) },
     ]);
     const res = await postSetPin(env, { type: "user", hid: "home-foo" }, { pin: "5555" });
     expect(res.status).toBe(200);
@@ -406,8 +406,8 @@ describe("postSetPin", () => {
     // Defensive: isTransparentHome() should return true when EITHER
     // column is empty, so a partial repair doesn't lock the user out.
     const { env } = makeMockEnv([
-      { match: "FROM households", first: { pin_salt: "abc", pin_hash: "" } },
-      { match: "UPDATE households" },
+      { match: "FROM feedme1_households", first: { pin_salt: "abc", pin_hash: "" } },
+      { match: "UPDATE feedme1_households" },
     ]);
     const res = await postSetPin(env, { type: "user", hid: "h" }, { pin: "1234" });
     expect(res.status).toBe(200);

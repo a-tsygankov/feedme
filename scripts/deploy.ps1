@@ -67,15 +67,11 @@ if ($doBackend) {
         if ($SkipMigrations) {
             Warn 'skipping D1 migrations (-SkipMigrations)'
         } else {
-            # Apply each migration in order. Errors on already-applied
-            # ALTER TABLE steps are expected and harmless - keep going.
-            Get-ChildItem 'migrations' -Filter '*.sql' | Sort-Object Name | ForEach-Object {
-                Write-Host "  applying $($_.Name)..." -ForegroundColor DarkGray
-                npx wrangler d1 execute feedme --remote --file=$($_.FullName)
-                if ($LASTEXITCODE -ne 0) {
-                    Warn "migration $($_.Name) errored (expected if already applied)"
-                }
-            }
+            # Wrangler tracks applied migrations in feedme1_d1_migrations on
+            # the shared feedme2-db (Dec 2026), so this is idempotent and a
+            # failure is real.
+            npm run db:migrate:remote
+            if ($LASTEXITCODE -ne 0) { throw 'D1 migrations failed' }
             Ok 'migrations done'
         }
 

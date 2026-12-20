@@ -2,6 +2,8 @@
 
 > Generated from conversation on 2026-04-26. Pick up from here.
 
+> **2026-12-20 — database moved.** The worker no longer uses its own D1 `feedme`. It runs on the shared `feedme2-db` (`26f85bd9-ebb1-4bd3-9798-8cbd420481e3`), which also holds feedme2, wyrd, moviecheck and howler, to stay under the free plan's 10-database limit. Every table there is prefixed `feedme1_` (the schema below shows the old names), wrangler tracks migrations in `feedme1_d1_migrations` starting at `backend/migrations/0012_shared_db_baseline.sql`, and `schema.sql` + 0001-0011 moved to `backend/migrations/legacy/` (never applied again). The deploy job copied the rows once (`scripts/legacy-db-import.mjs`, recorded in `feedme1_legacy_import`, full export kept as the `legacy-feedme-export` artifact for 90 days). The old `feedme` database is untouched and kept until it is deleted by hand.
+
 ---
 
 ## What This Is

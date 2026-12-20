@@ -2,8 +2,15 @@ name = "feedme"
 main = "src/index.ts"
 compatibility_date = "2026-01-01"
 
-# Run `wrangler d1 create feedme` to provision, then paste the returned database_id below.
+# Shared database (Dec 2026): feedme moved off its own `feedme` D1 into
+# feedme2-db to stay under the free plan's 10-database limit. All feedme
+# tables there are prefixed feedme1_, and wrangler tracks feedme's
+# migrations in feedme1_d1_migrations so they never mix with feedme2's
+# d1_migrations. The legacy `feedme` database is kept, untouched, until it
+# is deleted by hand.
 [[d1_databases]]
 binding = "DB"
-database_name = "feedme"
-database_id = "646b2354-0a20-4aca-91d7-a80d532901cb"
+database_name = "feedme2-db"
+database_id = "26f85bd9-ebb1-4bd3-9798-8cbd420481e3"
+migrations_dir = "migrations"
+migrations_table = "feedme1_d1_migrations"

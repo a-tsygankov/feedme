@@ -82,19 +82,9 @@ This app talks to the Worker in `../backend`. Before first deploy:
 ```sh
 cd ../backend
 
-# Apply schema. For a brand-new D1, schema.sql is enough:
-npm run db:apply:remote
-
-# For an existing D1 that pre-dates the web app, run migrations
-# in order (errors on already-applied steps are expected and safe):
-npm run db:migrate:0001:remote   # legacy event columns
-npm run db:migrate:0002:remote   # web-app tables
-
-# One-time: set the auth signing secret:
-npx wrangler secret put AUTH_SECRET
-# (paste a long random string)
-
-npm run deploy
+# Apply migrations. The backend uses the shared feedme2-db (tables
+# prefixed feedme1_, since Dec 2026); wrangler tracks what is applied.
+npm run db:migrate:remote
 ```
 
 ## Pairing flow
