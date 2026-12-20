@@ -21,6 +21,7 @@ jobs:
           TOKEN_B: ${{ secrets.CLOUDFLARE_API_KEY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          set +e
           echo "::notice::account id set: $([ -n "$CLOUDFLARE_ACCOUNT_ID" ] && echo yes || echo no)"
           for name in TOKEN_A TOKEN_B; do
             val="${!name}"
