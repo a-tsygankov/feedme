@@ -127,7 +127,7 @@ const parseSlotPath = (pathname: string, collection: string): number | null => {
 // endpoints that don't go through bearer-token auth.
 async function resolveDeviceHome(env: Env, deviceId: string): Promise<string> {
   const row = await env.DB.prepare(
-    "SELECT home_hid FROM devices WHERE device_id = ?",
+    "SELECT home_hid FROM feedme1_devices WHERE device_id = ?",
   ).bind(deviceId).first<{ home_hid: string }>();
   return row?.home_hid ?? deviceId;
 }
@@ -169,7 +169,7 @@ export default {
       const tzOffsetSec = tzOffsetMin * 60;
 
       const last = await env.DB.prepare(
-        "SELECT ts, type, by FROM events WHERE hid = ? AND cat = ? ORDER BY ts DESC LIMIT 1",
+        "SELECT ts, type, by FROM feedme1_events WHERE hid = ? AND cat = ? ORDER BY ts DESC LIMIT 1",
       )
         .bind(hid, cat)
         .first<{ ts: number; type: string; by: string }>();
@@ -177,7 +177,7 @@ export default {
       const now = Math.floor(Date.now() / 1000);
       const todayStart = startOfLocalDayInUtc(now, tzOffsetSec);
       const countRow = await env.DB.prepare(
-        "SELECT COUNT(*) AS c FROM events WHERE hid = ? AND cat = ? AND type = 'feed' AND ts >= ?",
+        "SELECT COUNT(*) AS c FROM feedme1_events WHERE hid = ? AND cat = ? AND type = 'feed' AND ts >= ?",
       )
         .bind(hid, cat, todayStart)
         .first<{ c: number }>();
@@ -203,7 +203,7 @@ export default {
       const cat = body.cat ?? "primary";
       const eventId = body.eventId ?? null;
       await env.DB.prepare(
-        "INSERT OR IGNORE INTO events (hid, ts, type, by, note, cat, event_id) " +
+        "INSERT OR IGNORE INTO feedme1_events (hid, ts, type, by, note, cat, event_id) " +
           "VALUES (?, ?, ?, ?, ?, ?, ?)",
       )
         .bind(hid, ts, type, body.by, body.note ?? null, cat, eventId)
@@ -220,10 +220,10 @@ export default {
 
       const stmt = cat
         ? env.DB.prepare(
-            "SELECT id, ts, type, by, note, cat, event_id FROM events WHERE hid = ? AND cat = ? ORDER BY ts DESC LIMIT ?",
+            "SELECT id, ts, type, by, note, cat, event_id FROM feedme1_events WHERE hid = ? AND cat = ? ORDER BY ts DESC LIMIT ?",
           ).bind(hid, cat, n)
         : env.DB.prepare(
-            "SELECT id, ts, type, by, note, cat, event_id FROM events WHERE hid = ? ORDER BY ts DESC LIMIT ?",
+            "SELECT id, ts, type, by, note, cat, event_id FROM feedme1_events WHERE hid = ? ORDER BY ts DESC LIMIT ?",
           ).bind(hid, n);
 
       const { results } = await stmt.all();
@@ -259,7 +259,7 @@ export default {
       const hid = validateHomeName(body?.hid);
       if (!hid) return json({ error: "valid hid required" }, { status: 400 });
       const row = await env.DB.prepare(
-        "SELECT 1 AS x FROM households WHERE hid = ?",
+        "SELECT 1 AS x FROM feedme1_households WHERE hid = ?",
       ).bind(hid).first<{ x: number }>();
       return json({ exists: !!row });
     }
@@ -289,7 +289,7 @@ export default {
       }
 
       const existing = await env.DB.prepare(
-        "SELECT 1 AS x FROM households WHERE hid = ?",
+        "SELECT 1 AS x FROM feedme1_households WHERE hid = ?",
       ).bind(hid).first<{ x: number }>();
       if (existing) {
         await recordAuthLog(env, hid, "setup", body?.deviceId ?? null, "error", "home name taken", setupStartMs);
@@ -302,7 +302,7 @@ export default {
         // We still write to `name` for forward-compat; current code
         // displays hid (= name) but the column lives on for now.
         await env.DB.prepare(
-          "INSERT INTO households (hid, pin_salt, pin_hash, created_at, name) VALUES (?, ?, ?, ?, ?)",
+          "INSERT INTO feedme1_households (hid, pin_salt, pin_hash, created_at, name) VALUES (?, ?, ?, ?, ?)",
         ).bind(hid, salt, hash, now, hid).run();
       } catch (e) {
         // Surface the underlying error so the client can show
@@ -373,7 +373,7 @@ export default {
       }
 
       const row = await env.DB.prepare(
-        "SELECT pin_salt, pin_hash FROM households WHERE hid = ?",
+        "SELECT pin_salt, pin_hash FROM feedme1_households WHERE hid = ?",
       ).bind(hid).first<{ pin_salt: string; pin_hash: string }>();
       if (!row) {
         await recordAuthLog(env, hid, "login", body?.deviceId ?? null, "error", "no such home", loginStartMs);
@@ -561,13 +561,13 @@ export default {
     if (url.pathname === "/api/auth/me" && req.method === "GET") {
       const denied = requireAuth(); if (denied) return denied;
       const row = await env.DB.prepare(
-        "SELECT hid, created_at, pin_salt, pin_hash FROM households WHERE hid = ?",
+        "SELECT hid, created_at, pin_salt, pin_hash FROM feedme1_households WHERE hid = ?",
       ).bind(authed!.hid).first<{
         hid: string; created_at: number; pin_salt: string; pin_hash: string;
       }>();
       if (!row) return json({ error: "no such home" }, { status: 404 });
       const devCountRow = await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM devices WHERE home_hid = ?",
+        "SELECT COUNT(*) AS n FROM feedme1_devices WHERE home_hid = ?",
       ).bind(authed!.hid).first<{ n: number }>();
       // Phase F — hasPin is the inverse of the transparent-home
       // sentinel. The webapp uses it to decide whether to show the
@@ -597,10 +597,10 @@ export default {
       // Run the deletes inline; no foreign keys means order doesn't
       // matter. D1 doesn't support multi-statement transactions in
       // free-tier so we do them as separate prepares.
-      await env.DB.prepare("DELETE FROM cats        WHERE hid = ?").bind(hid).run();
-      await env.DB.prepare("DELETE FROM users       WHERE hid = ?").bind(hid).run();
-      await env.DB.prepare("DELETE FROM devices     WHERE home_hid = ?").bind(hid).run();
-      await env.DB.prepare("DELETE FROM households  WHERE hid = ?").bind(hid).run();
+      await env.DB.prepare("DELETE FROM feedme1_cats        WHERE hid = ?").bind(hid).run();
+      await env.DB.prepare("DELETE FROM feedme1_users       WHERE hid = ?").bind(hid).run();
+      await env.DB.prepare("DELETE FROM feedme1_devices     WHERE home_hid = ?").bind(hid).run();
+      await env.DB.prepare("DELETE FROM feedme1_households  WHERE hid = ?").bind(hid).run();
       console.log(`[auth] forgot home '${hid}'`);
       // Phase F — also clear the session cookie. The token itself is
       // still valid (HMAC-signed payloads can't be revoked) but with

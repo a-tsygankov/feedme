@@ -83,17 +83,10 @@ if (( do_backend )); then
     if (( skip_migrations )); then
         warn "skipping D1 migrations (--skip-migrations)"
     else
-        # Apply migrations in order. Each is idempotent where possible
-        # (CREATE ... IF NOT EXISTS); ALTER TABLE ADD COLUMN errors on
-        # already-applied steps are expected and harmless — we keep
-        # going. Running the loop in a subshell so a failed migration
-        # doesn't kill the whole script via `set -e`.
-        for sql in migrations/*.sql; do
-            echo "${DIM}  applying $(basename "$sql")…${RST}"
-            if ! npx wrangler d1 execute feedme --remote --file="$sql"; then
-                warn "migration $(basename "$sql") errored (expected if already applied)"
-            fi
-        done
+        # Wrangler tracks applied migrations in feedme1_d1_migrations on
+        # the shared feedme2-db (Dec 2026), so this is idempotent and a
+        # failure is real.
+        npm run db:migrate:remote
         ok "migrations done"
     fi
 

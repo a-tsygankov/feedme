@@ -22,7 +22,7 @@ const userShape = (r: UserRow) => ({
 
 export async function listUsers(env: Env, hid: string): Promise<UserRow[]> {
   const { results } = await env.DB.prepare(
-    `SELECT slot_id, name, color, uuid FROM users
+    `SELECT slot_id, name, color, uuid FROM feedme1_users
      WHERE hid = ? AND deleted_at IS NULL
      ORDER BY slot_id ASC`,
   ).bind(hid).all<UserRow>();
@@ -46,7 +46,7 @@ export async function createUser(env: Env, hid: string, body: unknown): Promise<
   // so we don't reuse a slot whose history still references the gone
   // user (matches cats.ts).
   const taken = await env.DB.prepare(
-    "SELECT slot_id FROM users WHERE hid = ? ORDER BY slot_id ASC",
+    "SELECT slot_id FROM feedme1_users WHERE hid = ? ORDER BY slot_id ASC",
   ).bind(hid).all<{ slot_id: number }>();
   const used = new Set((taken.results ?? []).map(r => r.slot_id));
   let slotId = -1;
@@ -62,7 +62,7 @@ export async function createUser(env: Env, hid: string, body: unknown): Promise<
   const uuid = crypto.randomUUID().replace(/-/g, "").toLowerCase();
 
   await env.DB.prepare(
-    "INSERT INTO users (hid, slot_id, name, color, uuid) VALUES (?, ?, ?, ?, ?)",
+    "INSERT INTO feedme1_users (hid, slot_id, name, color, uuid) VALUES (?, ?, ?, ?, ?)",
   ).bind(hid, slotId, name, color, uuid).run();
 
   return jsonOk({ user: { uuid, slotId, name, color } });
@@ -82,13 +82,13 @@ export async function updateUser(env: Env, hid: string, slotId: number, body: un
   if (typeof b.color === "number") { fields.push("color = ?"); values.push(b.color); }
   if (fields.length === 0) return jsonErr(400, "no editable fields");
 
-  const sql = `UPDATE users SET ${fields.join(", ")} WHERE hid = ? AND slot_id = ? AND deleted_at IS NULL`;
+  const sql = `UPDATE feedme1_users SET ${fields.join(", ")} WHERE hid = ? AND slot_id = ? AND deleted_at IS NULL`;
   values.push(hid, slotId);
   const res = await env.DB.prepare(sql).bind(...values).run();
   if (res.meta.changes === 0) return jsonErr(404, "user not found");
 
   const row = await env.DB.prepare(
-    "SELECT slot_id, name, color, uuid FROM users WHERE hid = ? AND slot_id = ? AND deleted_at IS NULL",
+    "SELECT slot_id, name, color, uuid FROM feedme1_users WHERE hid = ? AND slot_id = ? AND deleted_at IS NULL",
   ).bind(hid, slotId).first<UserRow>();
   if (!row) return jsonErr(404, "user vanished after update");
   return jsonOk({ user: userShape(row) });
@@ -99,7 +99,7 @@ export async function deleteUser(env: Env, hid: string, slotId: number): Promise
   // 200 instead of 404 so a network-retried DELETE doesn't confuse
   // the client. Mirrors deleteCat's pattern.
   const existing = await env.DB.prepare(
-    "SELECT deleted_at FROM users WHERE hid = ? AND slot_id = ?",
+    "SELECT deleted_at FROM feedme1_users WHERE hid = ? AND slot_id = ?",
   ).bind(hid, slotId).first<{ deleted_at: number | null }>();
   if (!existing) return jsonErr(404, "user not found");
   if (existing.deleted_at !== null) {
@@ -108,13 +108,13 @@ export async function deleteUser(env: Env, hid: string, slotId: number): Promise
 
   // Same N>=1 invariant as cats — feeds always need a `by`.
   const liveCount = await env.DB.prepare(
-    "SELECT COUNT(*) AS c FROM users WHERE hid = ? AND deleted_at IS NULL",
+    "SELECT COUNT(*) AS c FROM feedme1_users WHERE hid = ? AND deleted_at IS NULL",
   ).bind(hid).first<{ c: number }>();
   if ((liveCount?.c ?? 0) <= 1) return jsonErr(409, "can't remove last user");
 
   const ts = Math.floor(Date.now() / 1000);
   await env.DB.prepare(
-    "UPDATE users SET deleted_at = ?, is_deleted = 1, updated_at = ? WHERE hid = ? AND slot_id = ?",
+    "UPDATE feedme1_users SET deleted_at = ?, is_deleted = 1, updated_at = ? WHERE hid = ? AND slot_id = ?",
   ).bind(ts, ts, hid, slotId).run();
   return jsonOk({ ok: true });
 }

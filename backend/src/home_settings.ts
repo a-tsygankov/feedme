@@ -42,7 +42,7 @@ export async function getHomeSettings(
   let syncIntervalSec = DEFAULT_SYNC_INTERVAL_SEC;
   try {
     const row = await env.DB.prepare(
-      "SELECT sync_interval_sec FROM households WHERE hid = ?",
+      "SELECT sync_interval_sec FROM feedme1_households WHERE hid = ?",
     ).bind(hid).first<{ sync_interval_sec: number }>();
     if (row?.sync_interval_sec) syncIntervalSec = row.sync_interval_sec;
   } catch {
@@ -66,7 +66,7 @@ export async function patchHomeSettings(
     }, { status: 400 });
   }
   await env.DB.prepare(
-    "UPDATE households SET sync_interval_sec = ? WHERE hid = ?",
+    "UPDATE feedme1_households SET sync_interval_sec = ? WHERE hid = ?",
   ).bind(b.syncIntervalSec, hid).run();
   return json({ syncIntervalSec: b.syncIntervalSec });
 }

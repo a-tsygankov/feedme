@@ -62,7 +62,7 @@ const SECRET = "test-secret";
 describe("confirmPairingFor", () => {
   it("404 when no pending_pairings row exists", async () => {
     const { env } = makeMockEnv([
-      { match: "FROM pending_pairings", first: null },
+      { match: "FROM feedme1_pending_pairings", first: null },
     ]);
     const res = await confirmPairingFor(env, "home-x", "feedme-y", SECRET);
     expect(res.ok).toBe(false);
@@ -75,7 +75,7 @@ describe("confirmPairingFor", () => {
   it("410 when device cancelled", async () => {
     const now = Math.floor(Date.now() / 1000);
     const { env } = makeMockEnv([
-      { match: "FROM pending_pairings",
+      { match: "FROM feedme1_pending_pairings",
         first: { expires_at: now + 60, home_hid: null,
                  confirmed_at: null, cancelled_at: now - 5 } },
     ]);
@@ -90,7 +90,7 @@ describe("confirmPairingFor", () => {
   it("410 when window expired (and never confirmed)", async () => {
     const now = Math.floor(Date.now() / 1000);
     const { env } = makeMockEnv([
-      { match: "FROM pending_pairings",
+      { match: "FROM feedme1_pending_pairings",
         first: { expires_at: now - 10, home_hid: null,
                  confirmed_at: null, cancelled_at: null } },
     ]);
@@ -106,10 +106,10 @@ describe("confirmPairingFor", () => {
     const now = Math.floor(Date.now() / 1000);
     const updateParams: unknown[][] = [];
     const { env, consumed } = makeMockEnv([
-      { match: "FROM pending_pairings",
+      { match: "FROM feedme1_pending_pairings",
         first: { expires_at: now - 60, home_hid: "home-andrey",
                  confirmed_at: now - 10, cancelled_at: null } },
-      { match: ["UPDATE pending_pairings", "device_token"],
+      { match: ["UPDATE feedme1_pending_pairings", "device_token"],
         capture: (p) => updateParams.push(p) },
     ]);
     const res = await confirmPairingFor(env, "home-andrey", "feedme-abc", SECRET);
@@ -128,7 +128,7 @@ describe("confirmPairingFor", () => {
   it("409 when already confirmed for a DIFFERENT home", async () => {
     const now = Math.floor(Date.now() / 1000);
     const { env } = makeMockEnv([
-      { match: "FROM pending_pairings",
+      { match: "FROM feedme1_pending_pairings",
         first: { expires_at: now - 60, home_hid: "home-other",
                  confirmed_at: now - 10, cancelled_at: null } },
     ]);
@@ -146,15 +146,15 @@ describe("confirmPairingFor", () => {
     const devicesUpsertParams: unknown[][] = [];
     const pendingUpdateParams: unknown[][] = [];
     const { env, consumed } = makeMockEnv([
-      { match: "FROM pending_pairings",
+      { match: "FROM feedme1_pending_pairings",
         first: { expires_at: now + 60, home_hid: null,
                  confirmed_at: null, cancelled_at: null } },
-      { match: ["SELECT id, is_deleted FROM pairings"], first: null },
-      { match: "INSERT INTO pairings",
+      { match: ["SELECT id, is_deleted FROM feedme1_pairings"], first: null },
+      { match: "INSERT INTO feedme1_pairings",
         capture: (p) => pairingsInsertParams.push(p) },
-      { match: ["INSERT INTO devices", "ON CONFLICT"],
+      { match: ["INSERT INTO feedme1_devices", "ON CONFLICT"],
         capture: (p) => devicesUpsertParams.push(p) },
-      { match: ["UPDATE pending_pairings", "device_token"],
+      { match: ["UPDATE feedme1_pending_pairings", "device_token"],
         capture: (p) => pendingUpdateParams.push(p) },
     ]);
     const res = await confirmPairingFor(env, "home-andrey", "feedme-fresh", SECRET);
@@ -185,15 +185,15 @@ describe("confirmPairingFor", () => {
     const now = Math.floor(Date.now() / 1000);
     const updateParams: unknown[][] = [];
     const { env, consumed } = makeMockEnv([
-      { match: "FROM pending_pairings",
+      { match: "FROM feedme1_pending_pairings",
         first: { expires_at: now + 60, home_hid: null,
                  confirmed_at: null, cancelled_at: null } },
-      { match: ["SELECT id, is_deleted FROM pairings"],
+      { match: ["SELECT id, is_deleted FROM feedme1_pairings"],
         first: { id: 99, is_deleted: 1 } },
-      { match: ["UPDATE pairings", "is_deleted = 0"],
+      { match: ["UPDATE feedme1_pairings", "is_deleted = 0"],
         capture: (p) => updateParams.push(p) },
-      { match: ["INSERT INTO devices", "ON CONFLICT"] },
-      { match: ["UPDATE pending_pairings", "device_token"] },
+      { match: ["INSERT INTO feedme1_devices", "ON CONFLICT"] },
+      { match: ["UPDATE feedme1_pending_pairings", "device_token"] },
     ]);
     const res = await confirmPairingFor(env, "home-back", "feedme-resurrected", SECRET);
     expect(res.ok).toBe(true);

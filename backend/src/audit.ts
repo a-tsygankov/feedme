@@ -37,7 +37,7 @@ export async function recordAuthLog(
     const ts = Math.floor(Date.now() / 1000);
     const durationMs = Date.now() - startMs;
     await env.DB.prepare(
-      `INSERT INTO auth_logs
+      `INSERT INTO feedme1_auth_logs
          (home_hid, ts, kind, identifier, result, error_message, duration_ms)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).bind(hid, ts, kind, identifier, result, errorMessage, durationMs).run();
@@ -46,17 +46,17 @@ export async function recordAuthLog(
     // pattern, same as sync_logs in sync.ts.
     if (hid !== null) {
       await env.DB.prepare(
-        `DELETE FROM auth_logs
+        `DELETE FROM feedme1_auth_logs
          WHERE home_hid = ? AND id NOT IN (
-           SELECT id FROM auth_logs WHERE home_hid = ?
+           SELECT id FROM feedme1_auth_logs WHERE home_hid = ?
            ORDER BY ts DESC LIMIT ?
          )`,
       ).bind(hid, hid, RETENTION).run();
     } else {
       await env.DB.prepare(
-        `DELETE FROM auth_logs
+        `DELETE FROM feedme1_auth_logs
          WHERE home_hid IS NULL AND id NOT IN (
-           SELECT id FROM auth_logs WHERE home_hid IS NULL
+           SELECT id FROM feedme1_auth_logs WHERE home_hid IS NULL
            ORDER BY ts DESC LIMIT ?
          )`,
       ).bind(RETENTION).run();
@@ -86,13 +86,13 @@ export async function getAuthLog(
   const stmt = kindFilter
     ? env.DB.prepare(
         `SELECT id, ts, kind, identifier, result, error_message, duration_ms
-         FROM auth_logs
+         FROM feedme1_auth_logs
          WHERE home_hid = ? AND kind = ?
          ORDER BY ts DESC LIMIT ?`,
       ).bind(hid, kindFilter, limit)
     : env.DB.prepare(
         `SELECT id, ts, kind, identifier, result, error_message, duration_ms
-         FROM auth_logs
+         FROM feedme1_auth_logs
          WHERE home_hid = ?
          ORDER BY ts DESC LIMIT ?`,
       ).bind(hid, limit);
