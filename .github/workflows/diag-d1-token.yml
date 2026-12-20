@@ -1,0 +1,33 @@
+name: Diagnose D1 token (temporary)
+# Read-only probe for the failed feedme deploy on 2026-12-20: which
+# Cloudflare secrets exist and whether each can list D1 databases.
+# Prints only presence and wrangler's error text, never a secret value.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/diag-d1-token.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20', cache: 'npm', cache-dependency-path: backend/package-lock.json }
+      - run: npm ci
+      - name: Probe
+        env:
+          TOKEN_A: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TOKEN_B: ${{ secrets.CLOUDFLARE_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          echo "::notice::account id set: $([ -n "$CLOUDFLARE_ACCOUNT_ID" ] && echo yes || echo no)"
+          for name in TOKEN_A TOKEN_B; do
+            val="${!name}"
+            if [ -z "$val" ]; then echo "::notice::$name (A=CLOUDFLARE_API_TOKEN, B=CLOUDFLARE_API_KEY) not set"; continue; fi
+            out=$(CLOUDFLARE_API_TOKEN="$val" npx wrangler d1 list --json 2>&1); rc=$?
+            if [ $rc -eq 0 ]; then echo "::notice::$name can list D1: $(echo "$out" | grep -c '"uuid"') databases"
+            else echo "::warning::$name d1 list failed: $(echo "$out" | grep -iE 'error|auth|permission|code' | head -3 | tr '\n' ' ' | cut -c1-400)"; fi
+            out=$(CLOUDFLARE_API_TOKEN="$val" npx wrangler d1 migrations list DB --remote 2>&1); rc=$?
+            echo "::notice::$name migrations list rc=$rc: $(echo "$out" | grep -iE 'error|✘|No migrations|Migrations to be applied|0012' | head -3 | tr '\n' ' ' | cut -c1-400)"
+          done
